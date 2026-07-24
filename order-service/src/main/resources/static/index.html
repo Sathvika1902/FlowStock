@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>FlowStock Dashboard</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --text:#e2e8f0; --muted:#94a3b8;
+          --green:#22c55e; --red:#ef4444; --amber:#f59e0b; --blue:#3b82f6; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:20px 28px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:22px; }
+  header p { margin:4px 0 0; color:var(--muted); font-size:14px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr 1.2fr; gap:18px; padding:24px 28px; }
+  @media (max-width:960px){ .grid{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; }
+  .card h2 { margin:0 0 14px; font-size:15px; text-transform:uppercase; letter-spacing:.5px; color:var(--muted); }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  input { width:100%; padding:10px; border-radius:8px; border:1px solid var(--line); background:#0f172a; color:var(--text); font-size:14px; }
+  button { width:100%; margin-top:14px; padding:11px; border:0; border-radius:8px; background:var(--blue); color:white; font-weight:600; font-size:14px; cursor:pointer; }
+  button:hover { opacity:.9; }
+  button.green { background:var(--green); }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; font-size:12px; text-transform:uppercase; }
+  .badge { padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; }
+  .PENDING   { background:rgba(245,158,11,.15); color:var(--amber); }
+  .CONFIRMED { background:rgba(34,197,94,.15);  color:var(--green); }
+  .REJECTED  { background:rgba(239,68,68,.15);  color:var(--red); }
+  .mono { font-family:ui-monospace,Menlo,monospace; font-size:12px; color:var(--muted); }
+  .stock-num { font-size:26px; font-weight:700; }
+  .hint { font-size:12px; color:var(--muted); margin-top:6px; }
+  .live { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--green); margin-right:6px; animation:pulse 1.5s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+</style>
+</head>
+<body>
+  <header>
+    <h1>📦 FlowStock Dashboard</h1>
+    <p><span class="live"></span>Live view of your event-driven order &amp; inventory system — updates every 1.5s</p>
+  </header>
+
+  <div class="grid">
+    <!-- INVENTORY -->
+    <div class="card">
+      <h2>🍳 Inventory (the kitchen)</h2>
+      <table id="invTable"><thead><tr><th>Product</th><th>Stock</th></tr></thead><tbody></tbody></table>
+      <hr style="border-color:var(--line);margin:16px 0;">
+      <label>Product ID</label>
+      <input id="seedProduct" value="WIDGET-1" />
+      <label>Set stock to</label>
+      <input id="seedStock" type="number" value="10" />
+      <button class="green" onclick="seedStock()">Set / Restock</button>
+      <div class="hint">Use this to add products or refill stock.</div>
+    </div>
+
+    <!-- PLACE ORDER -->
+    <div class="card">
+      <h2>🧾 Place an Order (the counter)</h2>
+      <label>Product ID</label>
+      <input id="orderProduct" value="WIDGET-1" />
+      <label>Quantity</label>
+      <input id="orderQty" type="number" value="3" />
+      <button onclick="placeOrder()">Place Order</button>
+      <div class="hint" id="orderMsg">Watch the order appear on the right as PENDING, then flip to CONFIRMED within a second.</div>
+    </div>
+
+    <!-- ORDERS -->
+    <div class="card">
+      <h2>📋 Orders (live status)</h2>
+      <table id="orderTable">
+        <thead><tr><th>Order</th><th>Item</th><th>Status</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+<script>
+  const ORDER = "http://localhost:8081";
+  const INV   = "http://localhost:8082";
+
+  async function seedStock() {
+    const productId = document.getElementById('seedProduct').value.trim();
+    const stock = parseInt(document.getElementById('seedStock').value, 10);
+    await fetch(INV + "/inventory", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ productId, stock })
+    });
+    refresh();
+  }
+
+  async function placeOrder() {
+    const productId = document.getElementById('orderProduct').value.trim();
+    const quantity = parseInt(document.getElementById('orderQty').value, 10);
+    const msg = document.getElementById('orderMsg');
+    const res = await fetch(ORDER + "/orders", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ productId, quantity })
+    });
+    if (res.ok) {
+      const o = await res.json();
+      msg.textContent = "✅ Order placed (" + o.id.slice(0,8) + "…) — now watch it on the right!";
+    } else {
+      msg.textContent = "⚠️ Could not place order (check product id / quantity).";
+    }
+    refresh();
+  }
+
+  async function refresh() {
+    try {
+      const inv = await (await fetch(INV + "/inventory")).json();
+      const invBody = document.querySelector('#invTable tbody');
+      invBody.innerHTML = inv.length
+        ? inv.map(i => `<tr><td>${i.productId}</td><td><span class="stock-num">${i.stock}</span></td></tr>`).join('')
+        : `<tr><td colspan="2" class="hint">No products yet — set some stock below.</td></tr>`;
+
+      const orders = await (await fetch(ORDER + "/orders")).json();
+      orders.sort((a,b) => new Date(b.createdAt) - new Date(a.createdAt));
+      const oBody = document.querySelector('#orderTable tbody');
+      oBody.innerHTML = orders.length
+        ? orders.slice(0,12).map(o => `
+          <tr>
+            <td class="mono">${o.id.slice(0,8)}…</td>
+            <td>${o.quantity} × ${o.productId}</td>
+            <td><span class="badge ${o.status}">${o.status}</span></td>
+          </tr>`).join('')
+        : `<tr><td colspan="3" class="hint">No orders yet — place one!</td></tr>`;
+    } catch (e) { /* services warming up */ }
+  }
+
+  refresh();
+  setInterval(refresh, 1500);
+</script>
+</body>
+</html>
